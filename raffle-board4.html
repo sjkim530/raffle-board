@@ -1,0 +1,1066 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="version" content="2.6.0" />
+    <!-- v2.5.0 2026-10-02 현상 번호 toggle (shown on stream as 잭팟, gold tile);
+         ticker strikes through prizes once their tile is revealed.
+         v2.5.1 잭팟 last in ticker, no emoji; shimmer -> still gold + light sweep.
+         v2.6.0 잭팟 plays its own sound (jackpot.wav). -->
+
+    <!-- v2.4.0 2026-07-29 WCAG 2.1 AA: tiles are keyboard-operable <button>s,
+         lang=ko, contrast-corrected inks, live region, focus rings,
+         labelled icon buttons/select.
+         Knowing exceptions (stream-overlay design wins): no scrolling
+         (body overflow:hidden, so 1.4.4/1.4.10 not met) and no pause
+         control on the prize ticker (2.2.2 not met). -->
+    <title>두산 뽑기</title>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700&family=Poppins:wght@400;600&display=swap"
+      rel="stylesheet"
+    />
+
+    <style>
+      :root {
+        --main-pink: #ffd1dc;
+        --dark-pink: #ff9aa2;
+        --pastel-green: #b5ead7;
+        --pastel-yellow: #fef9d9;
+        --text-color: #555;
+        --bg-color: #fff5f7;
+        --white-shadow: rgba(255, 255, 255, 0.8);
+        --dark-shadow: rgba(200, 180, 190, 0.2);
+        --win-text: #2e7d32;
+        /* --- contrast-corrected inks (WCAG 1.4.3) --- */
+        --tile-num: #cc3f5a;        /* 4.7:1 on white (was #ff6b6b 2.8:1)  */
+        --tile-num-hover: #b02e4d;  /* 6.3:1 on white (was #ff9aa2 2.0:1)  */
+        --prize-ink: #1f5c48;       /* 5.9:1 on mint  (was #3d8b73 3.1:1)  */
+        --fail-ink: #5c1020;        /* 6.7:1 on pink  (was #fff     2.0:1) */
+        --btn-ink: #7a1f2e;         /* 5.0:1 on pink  (was #fff     2.0:1) */
+        --label-ink: #6b6b6b;       /* 5.3:1 on white (was #888     3.5:1) */
+        --heading-ink: #b03a5b;     /* 5.5:1 on bg    (was #ff85a2  2.2:1) */
+        --focus-ring: #b03a5b;      /* 5.5:1 -- visible focus indicator    */
+      }
+
+      body {
+        font-family: "Poppins", "Noto Sans KR", sans-serif;
+        background-color: var(--bg-color);
+        color: var(--text-color);
+        padding: 40px 20px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        min-height: 100vh;
+        margin: 0;
+        user-select: none;
+        overflow: hidden;
+      }
+
+      h1 {
+        color: var(--heading-ink);
+        margin-bottom: 20px;
+        font-weight: 700;
+        letter-spacing: -1px;
+      }
+
+      /* --- Launcher (Parent Window) --- */
+      .launcher {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 30px;
+        text-align: center;
+      }
+      .launcher h1 {
+        font-size: 48px;
+        margin: 0;
+      }
+      .launcher #launchBtn {
+        background: linear-gradient(135deg, #ffb7b2, #ff9aa2);
+        color: var(--btn-ink);
+        font-family: inherit;
+        font-size: 28px;
+        font-weight: 700;
+        border: none;
+        padding: 20px 80px;
+        border-radius: 50px;
+        cursor: pointer;
+        transition:
+          transform 0.2s,
+          box-shadow 0.2s;
+        box-shadow: 0 8px 20px rgba(255, 154, 162, 0.4);
+      }
+      .launcher #launchBtn:hover {
+        transform: translateY(-3px);
+        box-shadow: 0 12px 28px rgba(255, 154, 162, 0.6);
+      }
+      .launcher #launchBtn:active {
+        transform: translateY(0);
+      }
+
+      /* --- Controls Area --- */
+      .controls {
+        background: white;
+        padding: 25px;
+        border-radius: 20px;
+        box-shadow: 0 10px 25px var(--dark-shadow);
+        margin-bottom: 30px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 15px;
+        width: 100%;
+        max-width: 400px;
+        border: 2px solid white;
+      }
+      .controls label {
+        font-weight: 600;
+        font-size: 14px;
+        color: var(--label-ink);
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        width: 100%;
+      }
+      .controls input,
+      .controls textarea {
+        background: #fafafa;
+        border: 2px solid #f0f0f0;
+        border-radius: 12px;
+        padding: 12px;
+        font-family: inherit;
+        font-size: 14px;
+        color: #555;
+        transition: all 0.3s ease;
+        width: 100%;
+        box-sizing: border-box;
+      }
+      .controls input:focus,
+      .controls textarea:focus {
+        outline: none;
+        border-color: var(--main-pink);
+        background: white;
+        box-shadow: 0 0 0 4px rgba(255, 209, 220, 0.3);
+      }
+      .controls textarea {
+        height: 150px;
+        resize: vertical;
+      }
+
+      /* --- 현상 번호 on/off switch --- */
+      .controls label.toggle-row {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        cursor: pointer;
+      }
+      .toggle-row small {
+        display: block;
+        margin-top: 2px;
+        font-size: 12px;
+        font-weight: 400;
+      }
+      /* extra specificity so the generic .controls input / :focus rules don't win */
+      .controls .toggle-row input.switch {
+        appearance: none;
+        -webkit-appearance: none;
+        flex: none;
+        position: relative;
+        width: 46px;
+        height: 26px;
+        padding: 0;
+        margin: 0;
+        border: none;
+        border-radius: 13px;
+        background: #8c8c8c; /* 3.4:1 track, WCAG 1.4.11 */
+        cursor: pointer;
+        transition: background 0.2s;
+      }
+      .controls .toggle-row input.switch::before {
+        content: "";
+        position: absolute;
+        top: 3px;
+        left: 3px;
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        background: #fff;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+        transition: transform 0.2s;
+      }
+      .controls .toggle-row input.switch:checked {
+        background: #b07d00; /* 3.6:1 */
+      }
+      .controls .toggle-row input.switch:checked::before {
+        transform: translateX(20px);
+      }
+
+      button#startButton {
+        background: linear-gradient(135deg, #ffb7b2, #ff9aa2);
+        color: var(--btn-ink);
+        font-size: 16px;
+        font-weight: 700;
+        border: none;
+        padding: 12px 40px;
+        border-radius: 50px;
+        cursor: pointer;
+        transition:
+          transform 0.2s,
+          box-shadow 0.2s;
+        box-shadow: 0 5px 15px rgba(255, 154, 162, 0.4);
+        margin-top: 10px;
+      }
+      button#startButton:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 8px 20px rgba(255, 154, 162, 0.6);
+      }
+
+      /* --- The Board Grid --- */
+      .board {
+        display: grid;
+        justify-content: center;
+        gap: 10px;
+        margin: 12px auto;
+        padding: 20px;
+        background: rgba(255, 255, 255, 0.5);
+        border-radius: 20px;
+      }
+      .tile {
+        width: 65px;
+        height: 65px;
+        background: white;
+        border-radius: 16px;
+
+        /* --- REMOVE line-height: 65px; --- */
+
+        /* --- ADD THESE NEW CENTERING/WRAPPING RULES --- */
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-direction: column;
+        padding: 4px;
+        box-sizing: border-box;
+        text-align: center;
+        line-height: 1.15; /* Tight line height for wrapped text */
+        word-break: break-all; /* Forces long Korean words to wrap */
+        /* ---------------------------------------------- */
+
+        font-size: 28px;
+        font-weight: 700;
+        color: var(--tile-num);
+        cursor: pointer;
+        user-select: none;
+        box-shadow: 0 4px 0 #efefef;
+        transition: all 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        border: 2px solid #fff;
+      }
+      .tile:hover {
+        transform: translateY(-4px);
+        box-shadow: 0 8px 0 #e0e0e0;
+        border-color: var(--main-pink);
+        color: var(--tile-num-hover);
+      }
+      .tile.clicked {
+        pointer-events: none;
+        transform: translateY(2px);
+        box-shadow: none;
+      }
+      .tile.prize {
+        background: var(--pastel-green);
+        color: var(--prize-ink);
+        border-color: #92d5bf;
+      }
+      .tile.fail {
+        background: var(--dark-pink);
+        color: var(--fail-ink);
+        border-color: #e5868e;
+        font-size: 36px;
+      }
+
+      /* --- 현상 번호 (shown as 잭팟): gold, glowing, with a light sweep --- */
+      .tile.bounty {
+        position: relative;
+        z-index: 1;
+        overflow: hidden; /* clips the sweep; the glow (box-shadow) is not clipped */
+        background: linear-gradient(145deg, #ffe08a 0%, #ffc93c 55%, #f5b301 100%);
+        color: #4a3200; /* >= 6.5:1 across the gold */
+        border-color: #e0a800;
+        box-shadow:
+          0 0 0 3px rgba(240, 180, 0, 0.35),
+          0 0 18px 4px rgba(255, 200, 40, 0.75);
+        font-size: 22px;
+      }
+      /* The gold itself stays still; only this soft highlight band crosses it,
+         then rests -- a seamless loop (no sliding seam / restart jump). */
+      .tile.bounty::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(
+          115deg,
+          transparent 30%,
+          rgba(255, 255, 255, 0.7) 50%,
+          transparent 70%
+        );
+        transform: translateX(-130%);
+        animation: bounty-shine 3.2s ease-in-out infinite;
+        pointer-events: none;
+      }
+      @keyframes bounty-shine {
+        0% { transform: translateX(-130%); }
+        40%, 100% { transform: translateX(130%); }
+      }
+      /* one-shot pop, only when revealed live (not on reload) */
+      .tile.bounty.bounty-reveal {
+        animation: bounty-pop 0.7s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+      }
+      @keyframes bounty-pop {
+        0% { transform: scale(0.6) rotate(-8deg); }
+        55% { transform: scale(1.3) rotate(4deg); }
+        100% { transform: translateY(2px) scale(1); }
+      }
+
+      /* --- Ticker --- */
+      .ticker {
+        width: 100%;
+        max-width: 650px;
+        overflow: hidden;
+        white-space: nowrap;
+        background: white;
+        height: 44px;
+        line-height: 44px;
+        border-radius: 50px;
+        box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.05);
+        position: relative;
+        border: 2px solid var(--main-pink);
+        margin-bottom: 50px;
+      }
+      /* direct child only -- the per-prize spans inside must stay inline */
+      .ticker > span {
+        position: absolute;
+        white-space: nowrap;
+        will-change: transform;
+        color: var(--tile-num);
+        font-weight: 700;
+        font-size: 24px;
+        padding: 0 10px;
+      }
+      .ticker-item.bounty {
+        color: #9a6200; /* 5.1:1 on white */
+      }
+      /* Won prizes: colour + strike only, never width-changing text, so the
+         running scroll animation (sized from offsetWidth) stays correct. */
+      .ticker-item.won {
+        color: #767676; /* 4.5:1 on white */
+        text-decoration: line-through;
+        text-decoration-thickness: 3px;
+        text-decoration-color: var(--tile-num);
+      }
+
+      /* --- Preset panel (sits centered under the controls during setup) --- */
+      .right-sidebar {
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+        width: 100%;
+        max-width: 400px;
+        margin: 0 auto 30px;
+      }
+      .panel {
+        background: white;
+        border-radius: 20px;
+        padding: 20px;
+        box-shadow: 0 10px 30px var(--dark-shadow);
+        text-align: center;
+        pointer-events: auto;
+        border: 2px solid white;
+        display: flex;
+        flex-direction: column;
+      }
+      .panel h3 {
+        margin: 0 0 15px 0;
+        font-size: 18px;
+        color: #555;
+        background: var(--pastel-yellow);
+        display: inline-block;
+        padding: 5px 20px;
+        border-radius: 20px;
+        align-self: center;
+      }
+
+      .preset-controls {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .preset-select {
+        padding: 10px;
+        border-radius: 12px;
+        border: 2px solid #f0f0f0;
+        width: 100%;
+        background: #fafafa;
+        outline: none;
+      }
+      .preset-btn-group {
+        display: flex;
+        gap: 5px;
+        justify-content: center;
+      }
+      .preset-btn {
+        flex: 1;
+        padding: 8px;
+        border: none;
+        border-radius: 10px;
+        color: white;
+        cursor: pointer;
+        font-weight: 600;
+        font-size: 13px;
+      }
+      .btn-load {
+        background: #b5ead7;
+        color: var(--prize-ink);
+      }
+      .btn-save {
+        background: #ffb7b2;
+        color: var(--btn-ink);
+      }
+      .btn-del {
+        background: #e0e0e0;
+        color: #5a5a5a;
+      }
+
+      /* --- Subtle stream controls (Open / Reset) --- */
+      #liveControls {
+        position: fixed;
+        top: 12px;
+        left: 12px;
+        display: flex;
+        gap: 8px;
+        z-index: 100;
+      }
+      #liveControls button {
+        width: 30px;
+        height: 30px;
+        padding: 0;
+        border: none;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.35);
+        font-size: 14px;
+        line-height: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        /* Kept deliberately faint so they stay unobtrusive on stream.
+           0.45 = 3.3:1, just above the 3:1 floor WCAG 1.4.11 asks of an icon
+           control (the buttons carry aria-labels, so 1.4.3's 4.5:1 doesn't
+           apply). 0.42 is the true minimum; below that this fails AA. */
+        opacity: 0.45;
+        transition:
+          opacity 0.2s,
+          background 0.2s;
+      }
+      #liveControls button:hover {
+        opacity: 1;
+        background: rgba(255, 255, 255, 0.9);
+      }
+      /* Reset only appears once the board is live */
+      #resetBtn {
+        display: none;
+      }
+
+      /* ===== accessibility (WCAG 2.1 AA) ===== */
+      .sr-only {
+        position: absolute; width: 1px; height: 1px;
+        padding: 0; margin: -1px; overflow: hidden;
+        clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+      }
+
+      /* tiles are <button> now, so normalise the UA styling */
+      .tile {
+        font-family: inherit;
+        appearance: none;
+        -webkit-appearance: none;
+      }
+      /* a revealed tile is disabled; keep the reveal colours, don't grey it out */
+      .tile:disabled {
+        opacity: 1;
+        cursor: default;
+      }
+
+      /* 2.4.7 Focus Visible -- the old pink ring was 1.4:1 against white */
+      .tile:focus-visible,
+      button:focus-visible,
+      select:focus-visible,
+      input:focus-visible,
+      textarea:focus-visible {
+        outline: 3px solid var(--focus-ring);
+        outline-offset: 2px;
+      }
+      .controls input:focus,
+      .controls textarea:focus {
+        border-color: var(--focus-ring);
+        box-shadow: 0 0 0 3px rgba(176, 58, 91, 0.25);
+      }
+      /* the stream controls stay faint on purpose, but must be findable by keyboard */
+      #liveControls button:focus-visible {
+        opacity: 1;
+        background: #fff;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after {
+          animation-duration: .001ms !important;
+          animation-iteration-count: 1 !important;
+          transition-duration: .001ms !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <!-- SCRIPT 1: INTERCEPT FOR ADMIN VIEW -->
+    <script>
+      const urlParams = new URLSearchParams(window.location.search);
+      const role = urlParams.get("role");
+      const is_admin = role === "admin";
+      const is_board = role === "board";
+      let boardActive = false;
+      // Keep board controls inactive until this window owns the board lock.
+      if (is_board) document.body.inert = true;
+
+      // Initialize the communication channel
+      const bc = new BroadcastChannel("bingo_channel");
+
+      // 현상 번호: stored in the board as a sentinel so it can never collide
+      // with a typed prize name; viewers only ever see BOUNTY_LABEL.
+      const BOUNTY = "__BOUNTY__";
+      const BOUNTY_LABEL = "잭팟";
+
+      // --- LAUNCHER (PARENT WINDOW) ---
+      // Default view with no ?role param: show only a "시작" button.
+      // Clicking it opens the full raffle board in a child window.
+      if (!is_admin && !is_board) {
+        document.body.style.overflow = "hidden";
+        document.body.innerHTML = `
+          <div class="launcher">
+            <h1>두산 뽑기</h1>
+            <button id="launchBtn">시작</button>
+          </div>
+        `;
+        document.getElementById("launchBtn").addEventListener("click", () => {
+          const boardUrl = window.location.href.split("?")[0] + "?role=board";
+          window.open(
+            boardUrl,
+            "RaffleBoard",
+            "width=830,height=910,scrollbars=yes,menubar=no,toolbar=no",
+          );
+        });
+        window.stop(); // Don't render the board UI in the parent window
+      }
+
+      if (is_admin) {
+        // WE ARE IN THE SECRET ADMIN WINDOW. RENDER ONLY THE LIST.
+        document.body.style.overflow = "auto";
+        document.documentElement.lang = "ko";
+        document.body.innerHTML = `
+              <div style="max-width: 400px; margin: 0 auto; background: white; padding: 25px; border-radius: 20px; box-shadow: 0 10px 25px rgba(0,0,0,0.1);">
+                  <h2 style="text-align:center; color:#b03a5b; margin-top:0;"><span aria-hidden="true">🕵️🕵️🕵️</span><span class="sr-only">당첨 번호 목록</span></h2>
+                  <ul id="adminList" role="status" aria-live="polite" style="list-style:none; padding:0; font-size: 18px; line-height: 2.2;">
+                    <li style="text-align:center; color:#bbb;">메인 화면에서 게임을 시작하면 번호가 나타납니다.</li>
+                  </ul>
+              </div>
+          `;
+
+        // Listen for new boards being generated
+        bc.onmessage = (event) => {
+          if (event.data.type === "NEW_BOARD") {
+            const ul = document.getElementById("adminList");
+            ul.innerHTML = ""; // Clear old list
+            const values = event.data.values;
+
+            let hasPrizes = false;
+            values.forEach((prize, index) => {
+              if (prize !== "꽝") {
+                hasPrizes = true;
+                const isBounty = prize === BOUNTY;
+                const item = document.createElement("li");
+                item.style.cssText = "border-bottom: 2px dashed #eee; padding: 8px 0; display:flex; justify-content:space-between;";
+                const number = document.createElement("span");
+                number.style.cssText = "font-weight:bold; color:#ff9aa2;";
+                number.textContent = `#${index + 1}`;
+                const label = document.createElement("span");
+                label.style.color = isBounty ? "#9a6200" : "#2e7d32";
+                label.style.fontWeight = "bold";
+                label.textContent = isBounty ? `✨${BOUNTY_LABEL}✨ (현상 번호)` : prize;
+                item.append(number, label);
+                ul.append(item);
+              }
+            });
+            if (!hasPrizes)
+              ul.innerHTML = `<li style="text-align:center; color:#bbb;">당첨 항목이 없습니다.</li>`;
+          } else if (event.data.type === "RESET") {
+            document.getElementById("adminList").innerHTML =
+              `<li style="text-align:center; color:#bbb;">대기 중... (메인에서 시작을 눌러주세요)</li>`;
+          }
+        };
+
+        // Request current state just in case this window was opened late
+        bc.postMessage({ type: "REQUEST_STATE" });
+        window.stop(); // Stop loading the rest of the stream UI
+      }
+    </script>
+
+    <!-- MAIN STREAM UI (Only renders if NOT admin) -->
+
+    <h1 class="sr-only">두산 뽑기</h1>
+
+    <div id="liveControls">
+      <button id="adminBtn" onclick="openAdminPanel()" aria-label="당첨 번호 확인창 열기">👁️</button>
+      <button id="resetBtn" onclick="handleButtonClick()" aria-label="보드 초기화">🔄</button>
+    </div>
+
+    <!-- tile reveals are otherwise a visual-only event (4.1.3) -->
+    <p id="liveAnnounce" class="sr-only" role="status" aria-live="polite"></p>
+
+    <main class="controls">
+      <label id="totalLabel">
+        Total Pieces (Tiles)
+        <input type="number" id="total" min="1" value="100" />
+      </label>
+      <label id="prizeLabel">
+        Prize List (comma separated)
+        <textarea
+          id="prizeNames"
+          placeholder="e.g. iPhone, Gift Card, $50"
+        ></textarea>
+      </label>
+      <label class="toggle-row">
+        <span>
+          현상 번호
+          <small>켜면 특별 당첨 번호 1개가 추가됩니다</small>
+        </span>
+        <input type="checkbox" id="bountyToggle" class="switch" role="switch" />
+      </label>
+      <button id="startButton" onclick="handleButtonClick()">Start</button>
+    </main>
+
+    <div id="board" class="board" style="display: none"
+         role="group" aria-label="뽑기 보드"></div>
+    <div id="prizeTicker" class="ticker" style="display: none"></div>
+
+    <div class="right-sidebar">
+      <div class="panel preset-panel">
+        <h3>💾 리스트 저장소</h3>
+        <div class="preset-controls">
+          <select id="presetSelect" class="preset-select" aria-label="저장된 상품 리스트 선택">
+            <option value="" disabled selected>저장된 리스트 선택...</option>
+          </select>
+          <div class="preset-btn-group">
+            <button class="preset-btn btn-load" onclick="loadPreset()">
+              불러오기
+            </button>
+            <button class="preset-btn btn-save" onclick="savePreset()">
+              저장
+            </button>
+            <button class="preset-btn btn-del" onclick="deletePreset()">
+              삭제
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const winAudio = new Audio("win.wav");
+      const failAudio = new Audio("fail.wav");
+      const jackpotAudio = new Audio("jackpot.wav");
+      winAudio.volume = 0.5;
+      failAudio.volume = 0.5;
+      jackpotAudio.volume = 0.5; // measured within ~1 dB of win.wav
+      function playSound(audioObj) {
+        if (!audioObj) return;
+        const sound = audioObj.cloneNode();
+        sound.volume = audioObj.volume;
+        sound.play().catch((e) => console.log(e));
+      }
+
+      let clickedTiles = [];
+      let currentValues = []; // Store current board to send to late-opening admin windows
+
+      const totalInput = document.getElementById("total"),
+        prizeInput = document.getElementById("prizeNames"),
+        startButton = document.getElementById("startButton"),
+        totalLabel = document.getElementById("totalLabel"),
+        prizeLabel = document.getElementById("prizeLabel"),
+        board = document.getElementById("board"),
+        prizeTicker = document.getElementById("prizeTicker"),
+        presetPanel = document.querySelector(".preset-panel"),
+        controlsPanel = document.querySelector(".controls"),
+        resetBtn = document.getElementById("resetBtn"),
+        bountyToggle = document.getElementById("bountyToggle");
+
+      bountyToggle.addEventListener("change", () =>
+        localStorage.setItem("bingo_bounty", bountyToggle.checked ? "1" : "0"),
+      );
+
+      // Handle requests from Admin window if it opened AFTER the board was generated
+      bc.onmessage = (event) => {
+        if (
+          event.data.type === "REQUEST_STATE" &&
+          boardActive &&
+          currentValues.length > 0 &&
+          startButton.textContent === "Reset"
+        ) {
+          bc.postMessage({ type: "NEW_BOARD", values: currentValues });
+        }
+      };
+
+      function openAdminPanel() {
+        const adminUrl =
+          window.location.origin + window.location.pathname + "?role=admin";
+        // Opens a clean, small popup window
+        window.open(
+          adminUrl,
+          "AdminPanel",
+          "width=450,height=600,scrollbars=yes,menubar=no,toolbar=no",
+        );
+      }
+
+      function showBoardBlocked(message) {
+        bc.close();
+        const panel = document.createElement("div");
+        panel.className = "launcher";
+        panel.setAttribute("role", "alert");
+        const text = document.createElement("p");
+        text.textContent = message;
+        const retry = document.createElement("button");
+        retry.textContent = "다시 시도";
+        retry.addEventListener("click", () => window.location.reload());
+        panel.append(text, retry);
+        document.body.replaceChildren(panel);
+        document.body.inert = false;
+      }
+
+      window.addEventListener("DOMContentLoaded", async () => {
+        if (!is_board) return;
+        if (!navigator.locks) {
+          showBoardBlocked("이 브라우저에서는 보드를 안전하게 열 수 없습니다. 최신 브라우저에서 localhost 또는 HTTPS로 열어주세요.");
+          return;
+        }
+        try {
+          await navigator.locks.request("bingo_active_board", { ifAvailable: true }, (lock) => {
+            if (!lock) {
+              showBoardBlocked("이미 열린 뽑기 보드가 있습니다. 기존 보드 창을 닫은 뒤 다시 시도해주세요.");
+              return;
+            }
+            boardActive = true;
+            initializeBoard();
+            document.body.inert = false;
+            // The browser releases this lock when the window closes or reloads.
+            return new Promise(() => {});
+          });
+        } catch (error) {
+          boardActive = false;
+          console.error(error);
+          showBoardBlocked("보드를 열지 못했습니다. 다시 시도해주세요.");
+        }
+      });
+
+      function initializeBoard() {
+        const savedTotal = localStorage.getItem("bingo_total"),
+          savedPrizes = localStorage.getItem("bingo_prizes"),
+          savedState = localStorage.getItem("bingo_state"),
+          lastPresetName = localStorage.getItem("bingo_last_preset");
+        const allPresets = getPresets();
+        if (savedTotal) totalInput.value = savedTotal;
+        bountyToggle.checked = localStorage.getItem("bingo_bounty") === "1";
+        if (lastPresetName && allPresets[lastPresetName])
+          prizeInput.value = allPresets[lastPresetName];
+        else if (savedPrizes) prizeInput.value = savedPrizes;
+        if (savedState) {
+          try {
+            restoreBoard(JSON.parse(savedState));
+          } catch (e) {
+            console.error(e);
+          }
+        }
+        updatePresetDropdown();
+      }
+
+      function parsePrizes(raw) {
+        return raw
+          .split(/\n|,/)
+          .map((p) => p.trim())
+          .filter((p) => p.length > 0);
+      }
+
+      function showLiveUI() {
+        controlsPanel.style.display = "none";
+        presetPanel.style.display = "none";
+        resetBtn.style.display = "flex";
+        startButton.textContent = "Reset";
+        board.style.display = "grid";
+        prizeTicker.style.display = "block";
+      }
+
+      function handleButtonClick() {
+        if (startButton.textContent === "Start") {
+          generateBoard();
+        } else {
+          board.innerHTML = "";
+          prizeTicker.innerHTML = "";
+          controlsPanel.style.display = "flex";
+          presetPanel.style.display = "flex";
+          resetBtn.style.display = "none";
+          board.style.display = "none";
+          prizeTicker.style.display = "none";
+          startButton.textContent = "Start";
+          currentValues = [];
+          localStorage.removeItem("bingo_state");
+          // Tell Admin window we reset
+          bc.postMessage({ type: "RESET" });
+        }
+      }
+
+      function generateBoard() {
+        const total = parseInt(totalInput.value),
+          prizeRaw = prizeInput.value.trim();
+        if (!total || total <= 0 || !prizeRaw)
+          return alert("칸 수와 상품을 최소 1개 이상 입력해주세요.");
+        localStorage.setItem("bingo_total", total);
+        localStorage.setItem("bingo_prizes", prizeRaw);
+
+        const prizes = parsePrizes(prizeRaw);
+        const bountyOn = bountyToggle.checked;
+        if (prizes.length + (bountyOn ? 1 : 0) > total)
+          return alert(
+            bountyOn
+              ? "상품 + 현상 번호가 칸 수보다 많습니다."
+              : "상품이 칸 수보다 많습니다.",
+          );
+
+        const values = [...prizes];
+        if (bountyOn) values.push(BOUNTY);
+        while (values.length < total) values.push("꽝");
+        for (let i = values.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [values[i], values[j]] = [values[j], values[i]];
+        }
+
+        board.innerHTML = "";
+        const cols = Math.floor(Math.sqrt(total));
+        board.style.gridTemplateColumns = `repeat(${cols}, 65px)`;
+        clickedTiles = new Array(values.length).fill(false);
+        currentValues = values;
+
+        // --- BROADCAST TO ADMIN WINDOW ---
+        bc.postMessage({ type: "NEW_BOARD", values: values });
+
+        saveBoardState(values, clickedTiles, prizes);
+
+        values.forEach((val, index) => {
+          board.appendChild(makeTile(val, index, values, prizes, false));
+        });
+        // Show before buildTicker: it measures offsetWidth, which is 0 while hidden.
+        showLiveUI();
+        buildTicker(values, clickedTiles);
+      }
+
+      /* ---------- tiles ----------
+         Tiles are <button>s so they are reachable by Tab and fire on Enter/Space
+         (2.1.1). Built here once because generateBoard and restoreBoard both
+         need identical behaviour. */
+      function paintTile(tile, val, index) {
+        tile.classList.add("clicked");
+        tile.disabled = true;
+        if (val === "꽝") {
+          tile.classList.add("fail");
+          tile.textContent = "꽝";
+          tile.setAttribute("aria-label", `${index + 1}번 꽝`);
+        } else if (val === BOUNTY) {
+          tile.classList.add("bounty");
+          tile.textContent = BOUNTY_LABEL;
+          tile.setAttribute("aria-label", `${index + 1}번 ${BOUNTY_LABEL}!`);
+        } else {
+          tile.classList.add("prize");
+          tile.textContent = val;
+          tile.setAttribute("aria-label", `${index + 1}번 당첨: ${val}`);
+          // shrink long prize names so they still fit the 65px tile
+          tile.style.fontSize =
+            val.length >= 4 ? "14px" : val.length === 3 ? "18px" : "28px";
+        }
+      }
+
+      function makeTile(val, index, values, prizes, revealed) {
+        const tile = document.createElement("button");
+        tile.type = "button";
+        tile.className = "tile";
+        tile.textContent = index + 1;
+        tile.setAttribute("aria-label", `${index + 1}번, 아직 열지 않음`);
+        if (revealed) paintTile(tile, val, index);
+        tile.addEventListener("click", () => {
+          if (clickedTiles[index]) return;
+          clickedTiles[index] = true;
+          paintTile(tile, val, index);
+          if (val === BOUNTY) tile.classList.add("bounty-reveal");
+          markTickerWon(index);
+          playSound(
+            val === "꽝" ? failAudio : val === BOUNTY ? jackpotAudio : winAudio,
+          );
+          announce(
+            val === "꽝"
+              ? `${index + 1}번 꽝`
+              : `${index + 1}번 당첨! ${val === BOUNTY ? BOUNTY_LABEL : val}`,
+          );
+          saveBoardState(values, clickedTiles, prizes);
+        });
+        return tile;
+      }
+
+      /* 4.1.3 Status Messages -- revealing a tile is a visual-only event otherwise */
+      function announce(msg) {
+        const live = document.getElementById("liveAnnounce");
+        if (live) live.textContent = msg;
+      }
+
+      /* One ticker entry per prize TILE (not per prize name), tagged with its
+         tile index, so a duplicate prize is struck out one copy at a time.
+         Prizes stay alphabetical; 잭팟 always goes last. */
+      function buildTicker(values, clicked) {
+        const ticker = document.getElementById("prizeTicker");
+        const items = values
+          .map((v, i) => ({ v, i }))
+          .filter(({ v }) => v !== "꽝")
+          .sort((a, b) =>
+            a.v === BOUNTY ? 1 : b.v === BOUNTY ? -1 : a.v.localeCompare(b.v),
+          );
+        ticker.innerHTML = "";
+        if (items.length > 0) {
+          const span = document.createElement("span");
+          items.forEach(({ v, i }, n) => {
+            if (n) span.append(" • ");
+            const item = document.createElement("span");
+            item.className = "ticker-item";
+            item.dataset.index = i;
+            if (v === BOUNTY) item.classList.add("bounty");
+            if (clicked[i]) item.classList.add("won");
+            item.textContent = v === BOUNTY ? BOUNTY_LABEL : v;
+            span.append(item);
+          });
+          ticker.append(span);
+          const distance = span.offsetWidth + ticker.offsetWidth,
+            speed = 100;
+          span.style.transform = `translateX(${ticker.offsetWidth}px)`;
+          span.animate(
+            [
+              { transform: `translateX(${ticker.offsetWidth}px)` },
+              { transform: `translateX(-${span.offsetWidth}px)` },
+            ],
+            {
+              duration: (distance / speed) * 1000,
+              iterations: Infinity,
+              easing: "linear",
+            },
+          );
+        }
+      }
+
+      function markTickerWon(index) {
+        const item = prizeTicker.querySelector(`[data-index="${index}"]`);
+        if (item) item.classList.add("won");
+      }
+
+      function saveBoardState(values, clickedTiles, originalPrizes) {
+        localStorage.setItem(
+          "bingo_state",
+          JSON.stringify({
+            values,
+            clicked: clickedTiles,
+            prizes: originalPrizes,
+            started: true,
+          }),
+        );
+      }
+
+      function restoreBoard(state) {
+        board.innerHTML = "";
+        const total = state.values.length,
+          cols = Math.floor(Math.sqrt(total));
+        board.style.gridTemplateColumns = `repeat(${cols}, 65px)`;
+        clickedTiles = state.clicked.slice();
+        currentValues = state.values;
+
+        bc.postMessage({ type: "NEW_BOARD", values: state.values });
+
+        state.values.forEach((val, index) => {
+          board.appendChild(
+            makeTile(val, index, state.values, state.prizes, !!state.clicked[index]),
+          );
+        });
+        if (state.started) showLiveUI();
+        // Must run AFTER the ticker is shown: buildTicker sizes the scroll
+        // animation from offsetWidth, which is 0 while display:none -- that
+        // left the restored ticker frozen. (generateBoard already shows it first.)
+        buildTicker(state.values, state.clicked);
+      }
+
+      /* --- Preset Logic --- */
+      const PRESET_STORAGE_KEY = "bingo_custom_presets",
+        LAST_USED_PRESET_KEY = "bingo_last_preset";
+      function getPresets() {
+        return JSON.parse(localStorage.getItem(PRESET_STORAGE_KEY)) || {};
+      }
+      function updatePresetDropdown() {
+        const presets = getPresets(),
+          select = document.getElementById("presetSelect"),
+          lastUsed = localStorage.getItem(LAST_USED_PRESET_KEY);
+        select.innerHTML =
+          '<option value="" disabled selected>저장된 리스트 선택...</option>';
+        for (const [name] of Object.entries(presets)) {
+          const option = document.createElement("option");
+          option.value = option.textContent = name;
+          select.appendChild(option);
+        }
+        if (lastUsed && presets[lastUsed]) select.value = lastUsed;
+      }
+      function savePreset() {
+        const currentList = document.getElementById("prizeNames").value.trim();
+        if (!currentList) return alert("저장할 리스트 내용이 없습니다.");
+        const name = prompt("이 리스트의 이름을 입력하세요:");
+        if (name) {
+          const presets = getPresets();
+          presets[name] = currentList;
+          localStorage.setItem(PRESET_STORAGE_KEY, JSON.stringify(presets));
+          localStorage.setItem(LAST_USED_PRESET_KEY, name);
+          updatePresetDropdown();
+          alert(`"${name}" 리스트가 저장되었습니다.`);
+        }
+      }
+      function loadPreset() {
+        const name = document.getElementById("presetSelect").value;
+        if (!name) return alert("불러올 리스트를 선택해주세요.");
+        const presets = getPresets();
+        if (presets[name]) {
+          document.getElementById("prizeNames").value = presets[name];
+          localStorage.setItem(LAST_USED_PRESET_KEY, name);
+        }
+      }
+      function deletePreset() {
+        const name = document.getElementById("presetSelect").value;
+        if (!name) return;
+        if (confirm(`정말 "${name}" 리스트를 삭제하시겠습니까?`)) {
+          const presets = getPresets();
+          delete presets[name];
+          localStorage.setItem(PRESET_STORAGE_KEY, JSON.stringify(presets));
+          if (localStorage.getItem(LAST_USED_PRESET_KEY) === name)
+            localStorage.removeItem(LAST_USED_PRESET_KEY);
+          updatePresetDropdown();
+        }
+      }
+    </script>
+  </body>
+</html>
